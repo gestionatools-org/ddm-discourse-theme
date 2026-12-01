@@ -7,7 +7,7 @@ import DAsyncContent from "discourse/ui-kit/d-async-content";
 import DButton from "discourse/ui-kit/d-button";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
-import { loadLatestTopics } from "../lib/category-topics";
+import { loadLatestTopics, parseCategoryIds } from "../lib/category-topics";
 
 // The site-wide latest topics, rendered with core's own topic list.
 //
@@ -41,6 +41,9 @@ import { loadLatestTopics } from "../lib/category-topics";
     linkText: { type: "string" },
     linkUrl: { type: "string" },
     count: { type: "number", default: 8 },
+    // The raw `type: list` setting ("75|73"), parsed here: a list setting
+    // reaches JavaScript as a pipe-separated string, not an array.
+    excludedCategoryIds: { type: "string", default: "" },
   },
 })
 export default class BlockLatest extends Component {
@@ -48,7 +51,9 @@ export default class BlockLatest extends Component {
 
   @bind
   async fetchTopics() {
-    return await loadLatestTopics(this.store, this.args.count);
+    return await loadLatestTopics(this.store, this.args.count, {
+      excludedCategoryIds: parseCategoryIds(this.args.excludedCategoryIds),
+    });
   }
 
   <template>
