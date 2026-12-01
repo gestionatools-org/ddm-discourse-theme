@@ -133,6 +133,43 @@ export async function loadCategoryTopics(
 }
 
 /**
+ * Whether a category sits in one of the given trees: is one of the roots, or
+ * descends from one.
+ *
+ * Walks `parent_category_id` up through the preloaded site categories rather
+ * than looking only one level down, so a root keeps covering a subcategory
+ * created later in admin without a theme change — PROD grew twelve under
+ * Recursos Developers (75) on its own.
+ *
+ * A category missing from `Category.list()` ends the walk: the reader cannot
+ * see it, so it cannot be matched to a root and is treated as outside.
+ *
+ * @param {Number} categoryId
+ * @param {Set<Number>} roots
+ * @returns {Boolean}
+ */
+export function isInCategoryTrees(categoryId, roots) {
+  const seen = new Set();
+  let id = categoryId;
+
+  while (id && !seen.has(id)) {
+    if (roots.has(id)) {
+      return true;
+    }
+    seen.add(id);
+    id = Category.findById(id)?.parent_category_id;
+  }
+
+  return false;
+}
+
+// How many listing pages `loadLatestTopics` reads before it settles for a
+// short lane. On PROD (2026-12-01) 18 of the first 30 topics by creation date
+// were documentation, so one page already leaves 12 for a lane of 8; the extra
+// pages cover a bulk upload of documents burying everything else.
+const LATEST_MAX_PAGES = 3;
+
+/**
  * Load the most recent topics on the site, from every category the reader can
  * see.
  *
@@ -145,26 +182,60 @@ export async function loadCategoryTopics(
  * subtree, while `latest` meets every one on the site, surfacing them as
  * ordinary recent topics each time a category is created or edited.
  *
+ * Topics in `excludedCategoryIds` — or in any of their subcategories — are
+ * dropped as well. That filter is client-side because core ignores
+ * `exclude_category_ids` on `/latest` (measured on PRE, 2026-12-01: the
+ * listing came back unchanged). Since it runs after the fetch, a page can come
+ * back short, so further pages are read until the lane fills or
+ * `LATEST_MAX_PAGES` is reached.
+ *
  * @param {Object} store - the injected `store` service
  * @param {Number} count - maximum topics to return
+ * @param {Object} [options]
+ * @param {Array<Number>} [options.excludedCategoryIds] - category trees to
+ *   leave out of the lane
  * @returns {Promise<Array|null>}
  */
-export async function loadLatestTopics(store, count) {
-  // `order: "created"` sorts by when the topic was written. Plain `latest`
-  // sorts by bumped_at, so a reply to a topic from 2025 put it at the head of
-  // "Últimas publicaciones" on PROD (2026-10-01). The activity column still
-  // shows last activity — that is core's topic list, unchanged.
-  const topicList = await store.findFiltered("topicList", {
-    filter: "latest",
-    params: { order: "created" },
-  });
-
+export async function loadLatestTopics(
+  store,
+  count,
+  { excludedCategoryIds = [] } = {}
+) {
   const definitions = definitionTopicIds();
-  const topics = topicList?.topics?.filter(
-    (topic) => !definitions.has(topic.id)
-  );
+  const excluded = new Set(excludedCategoryIds);
+  const topics = [];
 
-  if (!topics?.length) {
+  for (let page = 0; page < LATEST_MAX_PAGES; page++) {
+    // `order: "created"` sorts by when the topic was written. Plain `latest`
+    // sorts by bumped_at, so a reply to a topic from 2025 put it at the head
+    // of "Últimas publicaciones" on PROD (2026-10-01). The activity column
+    // still shows last activity — that is core's topic list, unchanged.
+    const params = { order: "created" };
+    if (page > 0) {
+      params.page = page;
+    }
+
+    const topicList = await store.findFiltered("topicList", {
+      filter: "latest",
+      params,
+    });
+
+    for (const topic of topicList?.topics || []) {
+      if (
+        !definitions.has(topic.id) &&
+        !isInCategoryTrees(topic.category_id, excluded) &&
+        !topics.some((kept) => kept.id === topic.id)
+      ) {
+        topics.push(topic);
+      }
+    }
+
+    if (topics.length >= count || !topicList?.more_topics_url) {
+      break;
+    }
+  }
+
+  if (!topics.length) {
     return null;
   }
 

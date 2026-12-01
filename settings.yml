@@ -52,6 +52,17 @@ latest_count:
   min: 1
   max: 20
 
+# Category trees kept out of the latest list: each listed category and every
+# subcategory under it, including ones created later. 75 Recursos Developers and
+# 73 Recursos Analítica are documentation, and on PROD (2026-12-01) they were 11
+# of the lane's first 12 rows. Same id on PROD and PRE — both predate PRE's
+# restore. Only the homepage lane reads this; /latest and the categories' own
+# listings still show those topics. Empty restores the whole site.
+latest_excluded_category_ids:
+  type: list
+  list_type: category
+  default: "75|73"
+
 # --- Section 1's panel: events ---------------------------------------------
 # "Agenda del certificado" — category 59, in the slot the shortcuts card used
 # to hold. BlockEvents splits the listing client-side into upcoming and past:

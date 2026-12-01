@@ -376,6 +376,81 @@ acceptance(
       );
     });
 
+    test("leaves out an excluded category and every subcategory under it", async function (assert) {
+      // 75 and 73 are documentation: on PROD they were 11 of the lane's
+      // first 12 rows. A child (79, 80 under 73) counts as its parent, so a
+      // subcategory created later in admin is covered with no theme change.
+      const store = fakeStore([
+        topic({ id: 10, category_id: 73 }),
+        topic({ id: 11, category_id: 79 }),
+        topic({ id: 12, category_id: 80 }),
+        topic({ id: 13, category_id: 85 }),
+        topic({ id: 14, category_id: 86 }),
+      ]);
+
+      const topics = await loadLatestTopics(store, 8, {
+        excludedCategoryIds: [73],
+      });
+
+      assert.deepEqual(
+        topics.map((t) => t.id),
+        [13, 14],
+        "the 73 tree is gone, the 85 tree untouched"
+      );
+    });
+
+    test("reads further pages when the exclusion leaves the lane short", async function (assert) {
+      const pages = [
+        {
+          topics: [
+            topic({ id: 10, category_id: 79 }),
+            topic({ id: 11, category_id: 85 }),
+          ],
+          more_topics_url: "/latest?page=1",
+        },
+        {
+          topics: [
+            topic({ id: 12, category_id: 80 }),
+            topic({ id: 13, category_id: 86 }),
+            topic({ id: 14, category_id: 85 }),
+          ],
+          more_topics_url: "/latest?page=2",
+        },
+      ];
+      const calls = [];
+      const store = {
+        async findFiltered(type, options) {
+          calls.push(options);
+          return pages[calls.length - 1];
+        },
+      };
+
+      const topics = await loadLatestTopics(store, 3, {
+        excludedCategoryIds: [73],
+      });
+
+      assert.deepEqual(
+        topics.map((t) => t.id),
+        [11, 13, 14]
+      );
+      assert.deepEqual(
+        calls.map((options) => options.params),
+        [{ order: "created" }, { order: "created", page: 1 }],
+        "stops as soon as the lane is full"
+      );
+    });
+
+    test("stops paging when the listing has no more topics", async function (assert) {
+      const calls = [];
+      const store = fakeStore([topic({ id: 10, category_id: 79 })], calls);
+
+      assert.strictEqual(
+        await loadLatestTopics(store, 4, { excludedCategoryIds: [73] }),
+        null
+      );
+      assert.strictEqual(calls.length, 1, "no more_topics_url, no second page");
+    });
+
     test("returns null rather than an empty array when nothing qualifies", async function (assert) {
       assert.strictEqual(await loadLatestTopics(fakeStore([]), 4), null);
       assert.strictEqual(

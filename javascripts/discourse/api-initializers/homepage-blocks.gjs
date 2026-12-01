@@ -52,6 +52,7 @@ export default apiInitializer((api) => {
           args: {
             title: "homepage.latest.title",
             count: settings.latest_count,
+            excludedCategoryIds: settings.latest_excluded_category_ids,
           },
         },
         {
